@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kütüphane Barkod Okuyucu</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:18px;font-family:Segoe UI,Arial,sans-serif;background:linear-gradient(135deg,#edf4ff,#f8fbff);color:#172b55}
+    .wrap{max-width:650px;margin:25px auto;background:#fff;border:1px solid #dce7f8;border-radius:20px;padding:24px;box-shadow:0 12px 32px rgba(28,67,140,.12);text-align:center}
+    h1{margin:0 0 8px;color:#1748b5;font-size:25px}p{color:#64748b;line-height:1.5}#reader{width:100%;margin:20px auto;overflow:hidden;border:2px dashed #9bb8e8;border-radius:15px;background:#f7faff}
+    button{border:0;border-radius:12px;padding:13px 22px;font-size:15px;font-weight:700;cursor:pointer;margin:5px}.primary{background:#155eef;color:#fff}.secondary{background:#eaf0fb;color:#29416f}#status{min-height:26px;font-weight:650;color:#526783}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>📷 Kitap Barkod Okuyucu</h1>
+    <p>Kitabın barkodunu kameranın ortasına yerleştirin. Okuma tamamlandığında numara kütüphane otomasyonuna gönderilecektir.</p>
+    <div id="reader"></div>
+    <button class="secondary" id="stop" onclick="stopScanner()" disabled>Kamerayı Kapat</button>
+    <div id="status" role="status">Kamera başlatılmaya hazır.</div>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const returnOrigin = params.get("returnOrigin");
+    let scanner = null;
+    let running = false;
+    let sent = false;
+
+    async function startScanner(){
+      const status=document.getElementById("status");
+      if(!returnOrigin){status.textContent="Ana uygulama dönüş adresi bulunamadı. Barkod okuyucuyu ana programdaki butondan açınız.";return;}
+      if(!window.isSecureContext || !navigator.mediaDevices?.getUserMedia){status.textContent="Kamera için HTTPS bağlantısı ve güncel bir tarayıcı gereklidir.";return;}
+      if(typeof Html5Qrcode==="undefined"){status.textContent="Barkod kütüphanesi yüklenemedi. İnternet bağlantısını kontrol ediniz.";return;}
+      if(running)return;
+      try{
+        scanner=new Html5Qrcode("reader");
+        document.getElementById("stop").disabled=false;
+        status.textContent="Kamera izni bekleniyor...";
+        const formats=[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.ITF,Html5QrcodeSupportedFormats.CODABAR];
+        await scanner.start({facingMode:"environment"},{fps:10,qrbox:{width:280,height:150},formatsToSupport:formats},async function(decodedText){
+          if(sent)return;sent=true;status.textContent="Barkod okundu: "+decodedText;
+          await stopScanner();
+          if(window.opener&&!window.opener.closed){window.opener.postMessage({type:"LIBRARY_BARCODE",value:decodedText},returnOrigin);status.textContent="Numara ana programa gönderildi. Bu sekmeyi kapatabilirsiniz.";}
+          else{status.textContent="Ana program penceresi bulunamadı. Lütfen ana programdan yeniden deneyiniz.";}
+        },function(){});
+        running=true;status.textContent="Kamera açık. Barkodu çerçeveye yerleştirin.";
+      }catch(err){
+        running=false;document.getElementById("stop").disabled=true;
+        status.textContent="Kamera açılamadı: "+(err.message||err)+". Tarayıcı kamera iznini kontrol ediniz.";
+        if(scanner){try{await scanner.clear()}catch(e){}scanner=null;}
+      }
+    }
+
+    async function stopScanner(){
+      if(scanner){try{if(running)await scanner.stop();await scanner.clear()}catch(e){}scanner=null;}
+      running=false;document.getElementById("stop").disabled=true;
+      if(!sent)document.getElementById("status").textContent="Kamera kapatıldı.";
+    }
+    window.addEventListener("beforeunload",()=>{if(running&&scanner)scanner.stop().catch(()=>{});});
+    // Ana programdan açılan bu sayfa kamerayı doğrudan başlatır.
+    window.addEventListener("load",()=>startScanner(),{once:true});
+  </script>
+</body>
+</html>
